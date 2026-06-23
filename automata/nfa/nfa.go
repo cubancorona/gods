@@ -75,6 +75,14 @@ func (n Nfa) ToDfa() (dfa.Dfa, error) {
 
 	tracker[0] = n.Eclosure(sets.NewSetInt(n.Start))
 
+	// The start state is accepting if its e-closure contains an
+	// accepting state of the Nfa. New states discovered in the loop
+	// below are checked as they are created, but the start state is
+	// created here and so must be checked separately.
+	if !tracker[0].Intersection(n.Accept).IsEmpty() {
+		d.Accept.Insert(0)
+	}
+
 	// For each new state in the Dfa
 	for i := 0; i < d.Q; i++ {
 

@@ -576,3 +576,53 @@ func TestToDfa(t *testing.T) {
 
 	fmt.Println(n.ToDfa())
 }
+
+// TestToDfaStartStateAccepting is a regression test: an NFA that accepts
+// the empty string must convert to a DFA that also accepts it. ToDfa
+// previously only checked states discovered as transition targets for
+// acceptance, leaving the start state's acceptance unset, so any NFA
+// whose start state's e-closure contains an accepting state converted to
+// a DFA that wrongly rejected the empty string.
+func TestToDfaStartStateAccepting(t *testing.T) {
+	testCases := []struct {
+		name string
+		n    nfa.Nfa
+	}{
+		{
+			// The start state is itself accepting.
+			"direct",
+			nfa.Nfa{
+				1,
+				[]rune{'a'},
+				[]map[rune]sets.SetInt{{}},
+				0,
+				sets.NewSetInt(0),
+			},
+		},
+		{
+			// The start state reaches an accepting state on an
+			// e-transition.
+			"via e-closure",
+			nfa.Nfa{
+				2,
+				[]rune{'a'},
+				[]map[rune]sets.SetInt{
+					{0: sets.NewSetInt(1)},
+					{},
+				},
+				0,
+				sets.NewSetInt(1),
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		d, err := tc.n.ToDfa()
+		if err != nil {
+			t.Fatalf("%s: ToDfa returned error: %v", tc.name, err)
+		}
+		if !d.Accepts("") {
+			t.Errorf("%s: converted DFA should accept the empty string", tc.name)
+		}
+	}
+}
