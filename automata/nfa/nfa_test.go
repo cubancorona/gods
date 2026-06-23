@@ -7,11 +7,261 @@ Pearson Education, Inc.
 package nfa_test
 
 import (
-	"fmt"
 	"testing"
 
+	"github.com/paulgriffiths/gods/automata/dfa"
 	"github.com/paulgriffiths/gods/automata/nfa"
 	"github.com/paulgriffiths/gods/sets"
+)
+
+// NFAs used by the acceptance tests below and, via TestToDfa, by the
+// NFA-to-DFA conversion tests. Defining them here keeps a single source
+// of truth so the conversion is exercised against every machine that has
+// curated acceptance test cases.
+var (
+	// nfa1 recognizes (a|b)*abb. Compilers, figure 3.24.
+	nfa1 = nfa.Nfa{
+		4,
+		[]rune{'a', 'b'},
+		[]map[rune]sets.SetInt{
+			{'a': sets.NewSetInt(0, 1), 'b': sets.NewSetInt(0)},
+			{'b': sets.NewSetInt(2)},
+			{'b': sets.NewSetInt(3)},
+			{},
+		},
+		0,
+		sets.NewSetInt(3),
+	}
+
+	// nfa2 recognizes aa*|bb*. Compilers, figure 3.26.
+	nfa2 = nfa.Nfa{
+		5,
+		[]rune{'a', 'b'},
+		[]map[rune]sets.SetInt{
+			{0: sets.NewSetInt(1, 3)},
+			{'a': sets.NewSetInt(2)},
+			{'a': sets.NewSetInt(2)},
+			{'b': sets.NewSetInt(4)},
+			{'b': sets.NewSetInt(4)},
+		},
+		0,
+		sets.NewSetInt(2, 4),
+	}
+
+	// nfa3 recognizes strings containing at least 2 'a's and ending with
+	// a 'b'. Compilers, figure 3.29.
+	nfa3 = nfa.Nfa{
+		4,
+		[]rune{'a', 'b'},
+		[]map[rune]sets.SetInt{
+			{'a': sets.NewSetInt(0, 1), 'b': sets.NewSetInt(0)},
+			{'a': sets.NewSetInt(1, 2), 'b': sets.NewSetInt(1)},
+			{
+				0:   sets.NewSetInt(0),
+				'a': sets.NewSetInt(2),
+				'b': sets.NewSetInt(2, 3),
+			},
+			{},
+		},
+		0,
+		sets.NewSetInt(3),
+	}
+
+	// nfa4 recognizes (a|b)*. Compilers, figure 3.30.
+	nfa4 = nfa.Nfa{
+		4,
+		[]rune{'a', 'b'},
+		[]map[rune]sets.SetInt{
+			{0: sets.NewSetInt(3), 'a': sets.NewSetInt(1)},
+			{0: sets.NewSetInt(0), 'b': sets.NewSetInt(2)},
+			{0: sets.NewSetInt(1), 'b': sets.NewSetInt(3)},
+			{0: sets.NewSetInt(2), 'a': sets.NewSetInt(0)},
+		},
+		0,
+		sets.NewSetInt(3),
+	}
+
+	// nfa5 recognizes strings that have either 101 or 11 as a substring.
+	// Introduction to the Theory of Computation, figure 1.27.
+	nfa5 = nfa.Nfa{
+		4,
+		[]rune{'0', '1'},
+		[]map[rune]sets.SetInt{
+			{'0': sets.NewSetInt(0), '1': sets.NewSetInt(0, 1)},
+			{0: sets.NewSetInt(2), '0': sets.NewSetInt(2)},
+			{'1': sets.NewSetInt(3)},
+			{'0': sets.NewSetInt(3), '1': sets.NewSetInt(3)},
+		},
+		0,
+		sets.NewSetInt(3),
+	}
+
+	// nfa6 recognizes strings that have a '1' in the third position from
+	// the end. Introduction to the Theory of Computation, figure 1.31.
+	nfa6 = nfa.Nfa{
+		4,
+		[]rune{'0', '1'},
+		[]map[rune]sets.SetInt{
+			{'0': sets.NewSetInt(0), '1': sets.NewSetInt(0, 1)},
+			{'0': sets.NewSetInt(2), '1': sets.NewSetInt(2)},
+			{'0': sets.NewSetInt(3), '1': sets.NewSetInt(3)},
+			{},
+		},
+		0,
+		sets.NewSetInt(3),
+	}
+
+	// nfa7 recognizes strings of '0's where the total number of zeroes is
+	// a multiple of 2 or 3. Introduction to the Theory of Computation,
+	// figure 1.34.
+	nfa7 = nfa.Nfa{
+		6,
+		[]rune{'0', '1'},
+		[]map[rune]sets.SetInt{
+			{0: sets.NewSetInt(1, 3)},
+			{'0': sets.NewSetInt(2)},
+			{'0': sets.NewSetInt(1)},
+			{'0': sets.NewSetInt(4)},
+			{'0': sets.NewSetInt(5)},
+			{'0': sets.NewSetInt(3)},
+		},
+		0,
+		sets.NewSetInt(1, 3),
+	}
+
+	// nfa8 recognizes (a|bba|baa|baa*ba)*. Introduction to the Theory of
+	// Computation, figure 1.36.
+	nfa8 = nfa.Nfa{
+		3,
+		[]rune{'a', 'b'},
+		[]map[rune]sets.SetInt{
+			{0: sets.NewSetInt(2), 'b': sets.NewSetInt(1)},
+			{'a': sets.NewSetInt(1, 2), 'b': sets.NewSetInt(2)},
+			{'a': sets.NewSetInt(0)},
+		},
+		0,
+		sets.NewSetInt(0),
+	}
+)
+
+// NFAs whose textbook sources also publish the equivalent DFA. Each is
+// paired with that DFA in TestToDfa so the converter can be checked
+// against an independent "accepted answer" as well as against the source
+// NFA itself.
+var (
+	// nfaToida and its DFA.
+	// https://www.cs.odu.edu/~toida/nerzic/390teched/regular/fa/nfa-2-dfa.html
+	nfaToida = nfa.Nfa{
+		4,
+		[]rune{'a', 'b'},
+		[]map[rune]sets.SetInt{
+			{'a': sets.NewSetInt(1, 2)},
+			{'a': sets.NewSetInt(1, 2)},
+			{'b': sets.NewSetInt(3, 1)},
+			{'a': sets.NewSetInt(1, 2)},
+		},
+		0,
+		sets.NewSetInt(0, 1),
+	}
+	dfaToida = dfa.Dfa{
+		Q: 3,
+		S: []rune{'a', 'b'},
+		D: []map[rune]int{
+			{'a': 1},
+			{'a': 1, 'b': 2},
+			{'a': 1},
+		},
+		Start:  0,
+		Accept: sets.NewSetInt(0, 1, 2),
+	}
+
+	// nfaLex recognizes (a|b)*abb and its DFA.
+	// http://web.cecs.pdx.edu/~harry/compilers/slides/LexicalPart3.pdf
+	nfaLex = nfa.Nfa{
+		11,
+		[]rune{'a', 'b'},
+		[]map[rune]sets.SetInt{
+			{0: sets.NewSetInt(1, 7)},
+			{0: sets.NewSetInt(2, 4)},
+			{'a': sets.NewSetInt(3)},
+			{0: sets.NewSetInt(6)},
+			{'b': sets.NewSetInt(5)},
+			{0: sets.NewSetInt(6)},
+			{0: sets.NewSetInt(7, 1)},
+			{'a': sets.NewSetInt(8)},
+			{'b': sets.NewSetInt(9)},
+			{'b': sets.NewSetInt(10)},
+			{},
+		},
+		0,
+		sets.NewSetInt(10),
+	}
+	dfaLex = dfa.Dfa{
+		Q: 5,
+		S: []rune{'a', 'b'},
+		D: []map[rune]int{
+			{'a': 1, 'b': 2},
+			{'a': 1, 'b': 3},
+			{'a': 1, 'b': 2},
+			{'a': 1, 'b': 4},
+			{'a': 1, 'b': 2},
+		},
+		Start:  0,
+		Accept: sets.NewSetInt(4),
+	}
+
+	// nfaGeeks and its DFA.
+	// https://www.geeksforgeeks.org/theory-of-computation-conversion-from-nfa-to-dfa/
+	nfaGeeks = nfa.Nfa{
+		3,
+		[]rune{'a', 'b'},
+		[]map[rune]sets.SetInt{
+			{'a': sets.NewSetInt(0, 1), 'b': sets.NewSetInt(0)},
+			{'b': sets.NewSetInt(2)},
+			{},
+		},
+		0,
+		sets.NewSetInt(2),
+	}
+	dfaGeeks = dfa.Dfa{
+		Q: 3,
+		S: []rune{'a', 'b'},
+		D: []map[rune]int{
+			{'a': 1, 'b': 0},
+			{'a': 1, 'b': 2},
+			{'a': 1, 'b': 0},
+		},
+		Start:  0,
+		Accept: sets.NewSetInt(2),
+	}
+
+	// nfaDepaul and its DFA.
+	// http://condor.depaul.edu/glancast/444class/docs/nfa2dfa.html
+	nfaDepaul = nfa.Nfa{
+		5,
+		[]rune{'a', 'b'},
+		[]map[rune]sets.SetInt{
+			{0: sets.NewSetInt(1), 'a': sets.NewSetInt(2)},
+			{'a': sets.NewSetInt(4, 3)},
+			{'b': sets.NewSetInt(3)},
+			{'a': sets.NewSetInt(4), 'b': sets.NewSetInt(4)},
+			{},
+		},
+		0,
+		sets.NewSetInt(4),
+	}
+	dfaDepaul = dfa.Dfa{
+		Q: 4,
+		S: []rune{'a', 'b'},
+		D: []map[rune]int{
+			{'a': 1},
+			{'a': 2, 'b': 3},
+			{},
+			{'a': 2, 'b': 2},
+		},
+		Start:  0,
+		Accept: sets.NewSetInt(1, 2, 3),
+	}
 )
 
 // NFA from Introduction to the Theory of Computation, figure 1.34.
@@ -95,18 +345,7 @@ func TestNfaEclosure2(t *testing.T) {
 // Nfa1 recognizes (a|b)*abb.
 // Compilers, figure 3.24.
 func TestNfa1(t *testing.T) {
-	n := nfa.Nfa{
-		4,
-		[]rune{'a', 'b'},
-		[]map[rune]sets.SetInt{
-			{'a': sets.NewSetInt(0, 1), 'b': sets.NewSetInt(0)},
-			{'b': sets.NewSetInt(2)},
-			{'b': sets.NewSetInt(3)},
-			{},
-		},
-		0,
-		sets.NewSetInt(3),
-	}
+	n := nfa1
 
 	testCases := []struct {
 		input  string
@@ -156,19 +395,7 @@ func TestNfa1(t *testing.T) {
 // Nfa2 recognizes aa*|bb*
 // Compilers, figure 3.26.
 func TestNfa2(t *testing.T) {
-	n := nfa.Nfa{
-		5,
-		[]rune{'a', 'b'},
-		[]map[rune]sets.SetInt{
-			{0: sets.NewSetInt(1, 3)},
-			{'a': sets.NewSetInt(2)},
-			{'a': sets.NewSetInt(2)},
-			{'b': sets.NewSetInt(4)},
-			{'b': sets.NewSetInt(4)},
-		},
-		0,
-		sets.NewSetInt(2, 4),
-	}
+	n := nfa2
 
 	testCases := []struct {
 		input  string
@@ -206,22 +433,7 @@ func TestNfa2(t *testing.T) {
 // ending with a 'b'.
 // Compilers, figure 3.29.
 func TestNfa3(t *testing.T) {
-	n := nfa.Nfa{
-		4,
-		[]rune{'a', 'b'},
-		[]map[rune]sets.SetInt{
-			{'a': sets.NewSetInt(0, 1), 'b': sets.NewSetInt(0)},
-			{'a': sets.NewSetInt(1, 2), 'b': sets.NewSetInt(1)},
-			{
-				0:   sets.NewSetInt(0),
-				'a': sets.NewSetInt(2),
-				'b': sets.NewSetInt(2, 3),
-			},
-			{},
-		},
-		0,
-		sets.NewSetInt(3),
-	}
+	n := nfa3
 
 	testCases := []struct {
 		input  string
@@ -261,18 +473,7 @@ func TestNfa3(t *testing.T) {
 // Nfa4 recognizes (a|b)*.
 // Compilers, figure 3.30.
 func TestNfa4(t *testing.T) {
-	n := nfa.Nfa{
-		4,
-		[]rune{'a', 'b'},
-		[]map[rune]sets.SetInt{
-			{0: sets.NewSetInt(3), 'a': sets.NewSetInt(1)},
-			{0: sets.NewSetInt(0), 'b': sets.NewSetInt(2)},
-			{0: sets.NewSetInt(1), 'b': sets.NewSetInt(3)},
-			{0: sets.NewSetInt(2), 'a': sets.NewSetInt(0)},
-		},
-		0,
-		sets.NewSetInt(3),
-	}
+	n := nfa4
 
 	testCases := []struct {
 		input  string
@@ -311,18 +512,7 @@ func TestNfa4(t *testing.T) {
 // Nfa5 recognizes strings that have either 101 or 11 as a substring.
 // Introduction to the Theory of Computation, figure 1.27.
 func TestNfa5(t *testing.T) {
-	n := nfa.Nfa{
-		4,
-		[]rune{'0', '1'},
-		[]map[rune]sets.SetInt{
-			{'0': sets.NewSetInt(0), '1': sets.NewSetInt(0, 1)},
-			{0: sets.NewSetInt(2), '0': sets.NewSetInt(2)},
-			{'1': sets.NewSetInt(3)},
-			{'0': sets.NewSetInt(3), '1': sets.NewSetInt(3)},
-		},
-		0,
-		sets.NewSetInt(3),
-	}
+	n := nfa5
 
 	testCases := []struct {
 		input  string
@@ -359,18 +549,7 @@ func TestNfa5(t *testing.T) {
 // from the end.
 // Introduction to the Theory of Computation, figure 1.31.
 func TestNfa6(t *testing.T) {
-	n := nfa.Nfa{
-		4,
-		[]rune{'0', '1'},
-		[]map[rune]sets.SetInt{
-			{'0': sets.NewSetInt(0), '1': sets.NewSetInt(0, 1)},
-			{'0': sets.NewSetInt(2), '1': sets.NewSetInt(2)},
-			{'0': sets.NewSetInt(3), '1': sets.NewSetInt(3)},
-			{},
-		},
-		0,
-		sets.NewSetInt(3),
-	}
+	n := nfa6
 
 	testCases := []struct {
 		input  string
@@ -406,20 +585,7 @@ func TestNfa6(t *testing.T) {
 // is a multiple of 2 or 3.
 // Introduction to the Theory of Computation, figure 1.34.
 func TestNfa7(t *testing.T) {
-	n := nfa.Nfa{
-		6,
-		[]rune{'0', '1'},
-		[]map[rune]sets.SetInt{
-			{0: sets.NewSetInt(1, 3)},
-			{'0': sets.NewSetInt(2)},
-			{'0': sets.NewSetInt(1)},
-			{'0': sets.NewSetInt(4)},
-			{'0': sets.NewSetInt(5)},
-			{'0': sets.NewSetInt(3)},
-		},
-		0,
-		sets.NewSetInt(1, 3),
-	}
+	n := nfa7
 
 	testCases := []struct {
 		input  string
@@ -447,17 +613,7 @@ func TestNfa7(t *testing.T) {
 // Nfa8 recognizes (a|bba|baa|baa*ba)*
 // Introduction to the Theory of Computation, figure 1.36.
 func TestNfa8(t *testing.T) {
-	n := nfa.Nfa{
-		3,
-		[]rune{'a', 'b'},
-		[]map[rune]sets.SetInt{
-			{0: sets.NewSetInt(2), 'b': sets.NewSetInt(1)},
-			{'a': sets.NewSetInt(1, 2), 'b': sets.NewSetInt(2)},
-			{'a': sets.NewSetInt(0)},
-		},
-		0,
-		sets.NewSetInt(0),
-	}
+	n := nfa8
 
 	testCases := []struct {
 		input  string
@@ -489,98 +645,101 @@ func TestNfa8(t *testing.T) {
 	}
 }
 
-// TODO: write acceptance tests
-func TestToDfa(t *testing.T) {
-	// From https://www.cs.odu.edu/~toida/nerzic/390teched/regular/fa/nfa-2-dfa.html
-	var n nfa.Nfa = nfa.Nfa{
-		4,
-		[]rune{'a', 'b'},
-		[]map[rune]sets.SetInt{
-			{'a': sets.NewSetInt(1, 2)}, // 0
-			{'a': sets.NewSetInt(1, 2)}, // 1
-			{'b': sets.NewSetInt(3, 1)}, // 2
-			{'a': sets.NewSetInt(1, 2)}, // 3
-		},
-		0,
-		sets.NewSetInt(0, 1),
+// assertSameLanguage fails t unless the NFA and the DFA agree on the
+// acceptance of every string over the NFA's alphabet up to length maxLen.
+//
+// Subset construction numbers the DFA's states according to Go's
+// (randomized) map iteration order, so the converted DFA cannot be
+// compared structurally to an expected machine. Comparing the languages
+// the two machines accept is both stable across runs and the property
+// that actually matters. For these small alphabets, exhaustively checking
+// every short string gives strong, deterministic coverage.
+func assertSameLanguage(t *testing.T, name string, n nfa.Nfa, d dfa.Dfa, maxLen int) {
+	t.Helper()
+	queue := []string{""}
+	for len(queue) > 0 {
+		s := queue[0]
+		queue = queue[1:]
+		if got, want := d.Accepts(s), n.Accepts(s); got != want {
+			t.Errorf("%s: converted DFA and source NFA disagree on %q: dfa=%v nfa=%v",
+				name, s, got, want)
+		}
+		if len(s) < maxLen {
+			for _, r := range n.S {
+				queue = append(queue, s+string(r))
+			}
+		}
 	}
-
-	fmt.Println(n.ToDfa())
-
-	// From http://web.cecs.pdx.edu/~harry/compilers/slides/LexicalPart3.pdf
-	n = nfa.Nfa{
-		11,
-		[]rune{'a', 'b'},
-		[]map[rune]sets.SetInt{
-			{0: sets.NewSetInt(1, 7)}, // 0
-			{0: sets.NewSetInt(2, 4)}, // 1
-			{'a': sets.NewSetInt(3)},  // 2
-			{0: sets.NewSetInt(6)},    // 3
-			{'b': sets.NewSetInt(5)},  // 4
-			{0: sets.NewSetInt(6)},    // 5
-			{0: sets.NewSetInt(7, 1)}, // 6
-			{'a': sets.NewSetInt(8)},  // 7
-			{'b': sets.NewSetInt(9)},  // 8
-			{'b': sets.NewSetInt(10)}, // 9
-			{}, // 10
-
-		},
-		0,
-		sets.NewSetInt(10),
-	}
-
-	fmt.Println(n.ToDfa())
-
-	// From https://www.geeksforgeeks.org/theory-of-computation-conversion-from-nfa-to-dfa/
-	n = nfa.Nfa{
-		3,
-		[]rune{'a', 'b'},
-		[]map[rune]sets.SetInt{
-			{ // 0
-				'a': sets.NewSetInt(0, 1),
-				'b': sets.NewSetInt(0),
-			},
-			{'b': sets.NewSetInt(2)}, // 1
-			{}, // 2
-		},
-		0,
-		sets.NewSetInt(2),
-	}
-
-	fmt.Println(n.ToDfa())
-
-	// From http://condor.depaul.edu/glancast/444class/docs/nfa2dfa.html
-	n = nfa.Nfa{
-		3,
-		[]rune{'a', 'b'},
-		[]map[rune]sets.SetInt{
-			{ // 0
-				0:   sets.NewSetInt(1),
-				'a': sets.NewSetInt(2),
-			},
-			{ // 1
-				'a': sets.NewSetInt(4, 3),
-			},
-			{ // 2
-				'b': sets.NewSetInt(3),
-			},
-			{ // 3
-				'a': sets.NewSetInt(4),
-				'b': sets.NewSetInt(4),
-			},
-			{}, // 4
-		},
-		0,
-		sets.NewSetInt(4),
-	}
-
-	fmt.Println(n.ToDfa())
 }
 
-// TestToDfaStartStateAccepting is a regression test: an NFA that accepts
-// the empty string must convert to a DFA that also accepts it. ToDfa
-// previously only checked states discovered as transition targets for
-// acceptance, leaving the start state's acceptance unset, so any NFA
+// TestToDfa checks that ToDfa produces a DFA equivalent to the source NFA.
+//
+// Equivalence is verified two ways: every NFA in this file is converted
+// and exhaustively checked to accept the same short strings as its source
+// NFA, and the machines whose textbook source also publishes the expected
+// DFA are additionally checked for exact language equivalence against that
+// "accepted answer" via Dfa.Equivalent, which is insensitive to state
+// numbering.
+func TestToDfa(t *testing.T) {
+	// maxLen bounds the exhaustive string search. It comfortably exceeds
+	// the state count of every DFA here, so any difference in the accepted
+	// language is guaranteed to surface.
+	const maxLen = 12
+
+	nfas := []struct {
+		name string
+		n    nfa.Nfa
+	}{
+		{"nfa1", nfa1},
+		{"nfa2", nfa2},
+		{"nfa3", nfa3},
+		{"nfa4", nfa4},
+		{"nfa5", nfa5},
+		{"nfa6", nfa6},
+		{"nfa7", nfa7},
+		{"nfa8", nfa8},
+		{"nfaToida", nfaToida},
+		{"nfaLex", nfaLex},
+		{"nfaGeeks", nfaGeeks},
+		{"nfaDepaul", nfaDepaul},
+	}
+
+	for _, tc := range nfas {
+		d, err := tc.n.ToDfa()
+		if err != nil {
+			t.Errorf("%s: ToDfa returned error: %v", tc.name, err)
+			continue
+		}
+		assertSameLanguage(t, tc.name, tc.n, d, maxLen)
+	}
+
+	// Machines whose source also publishes the equivalent DFA.
+	references := []struct {
+		name string
+		n    nfa.Nfa
+		want dfa.Dfa
+	}{
+		{"nfaToida", nfaToida, dfaToida},
+		{"nfaLex", nfaLex, dfaLex},
+		{"nfaGeeks", nfaGeeks, dfaGeeks},
+		{"nfaDepaul", nfaDepaul, dfaDepaul},
+	}
+
+	for _, tc := range references {
+		d, err := tc.n.ToDfa()
+		if err != nil {
+			t.Errorf("%s: ToDfa returned error: %v", tc.name, err)
+			continue
+		}
+		if !d.Equivalent(tc.want) {
+			t.Errorf("%s: converted DFA is not equivalent to the expected DFA", tc.name)
+		}
+	}
+}
+
+// TestToDfaStartStateAccepting is a focused regression test: an NFA that
+// accepts the empty string must convert to a DFA that also accepts it.
+// ToDfa previously left the start state's acceptance unset, so any NFA
 // whose start state's e-closure contains an accepting state converted to
 // a DFA that wrongly rejected the empty string.
 func TestToDfaStartStateAccepting(t *testing.T) {
