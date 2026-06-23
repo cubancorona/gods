@@ -153,6 +153,112 @@ func TestM3(t *testing.T) {
 }
 
 /*
+TestEquivalent checks that Equivalent compares the languages of two DFAs
+rather than their structure: equivalent machines compare equal even when
+they number their states differently, include redundant or dead states,
+or declare different alphabets, while machines accepting different
+languages compare unequal.
+*/
+func TestEquivalent(t *testing.T) {
+	// endsWith1 accepts strings over {0,1} ending with a 1.
+	endsWith1 := dfa.Dfa{
+		2,
+		[]rune{'0', '1'},
+		[]map[rune]int{
+			{'0': 0, '1': 1},
+			{'0': 0, '1': 1},
+		},
+		0,
+		sets.NewSetInt(1),
+	}
+
+	// endsWith1Relabel accepts the same language but adds a distinct
+	// start state and numbers its states differently.
+	endsWith1Relabel := dfa.Dfa{
+		3,
+		[]rune{'0', '1'},
+		[]map[rune]int{
+			{'0': 0, '1': 1}, // last symbol was 0
+			{'0': 0, '1': 1}, // last symbol was 1 (accepting)
+			{'0': 0, '1': 1}, // start, nothing read yet
+		},
+		2,
+		sets.NewSetInt(1),
+	}
+
+	// emptyOrEndsWith0 accepts the empty string and strings ending in 0.
+	emptyOrEndsWith0 := dfa.Dfa{
+		2,
+		[]rune{'0', '1'},
+		[]map[rune]int{
+			{'0': 0, '1': 1},
+			{'0': 0, '1': 1},
+		},
+		0,
+		sets.NewSetInt(0),
+	}
+
+	// acceptsAExplicit accepts only "a", with an explicit dead state.
+	acceptsAExplicit := dfa.Dfa{
+		3,
+		[]rune{'a', 'b'},
+		[]map[rune]int{
+			{'a': 1, 'b': 2},
+			{'a': 2, 'b': 2},
+			{'a': 2, 'b': 2},
+		},
+		0,
+		sets.NewSetInt(1),
+	}
+
+	// acceptsAImplicit accepts only "a", relying on missing transitions
+	// for the dead state and declaring a smaller alphabet.
+	acceptsAImplicit := dfa.Dfa{
+		2,
+		[]rune{'a'},
+		[]map[rune]int{
+			{'a': 1},
+			{},
+		},
+		0,
+		sets.NewSetInt(1),
+	}
+
+	// acceptsAA accepts only "aa".
+	acceptsAA := dfa.Dfa{
+		3,
+		[]rune{'a', 'b'},
+		[]map[rune]int{
+			{'a': 1},
+			{'a': 2},
+			{},
+		},
+		0,
+		sets.NewSetInt(2),
+	}
+
+	testCases := []struct {
+		name   string
+		a, b   dfa.Dfa
+		result bool
+	}{
+		{"self", endsWith1, endsWith1, true},
+		{"relabeled with extra state", endsWith1, endsWith1Relabel, true},
+		{"relabeled is symmetric", endsWith1Relabel, endsWith1, true},
+		{"different languages", endsWith1, emptyOrEndsWith0, false},
+		{"explicit vs implicit dead state", acceptsAExplicit, acceptsAImplicit, true},
+		{"differing alphabets is symmetric", acceptsAImplicit, acceptsAExplicit, true},
+		{"prefix language is not equivalent", acceptsAExplicit, acceptsAA, false},
+	}
+
+	for _, c := range testCases {
+		if r := c.a.Equivalent(c.b); r != c.result {
+			t.Errorf("%s: got %v, want %v", c.name, r, c.result)
+		}
+	}
+}
+
+/*
 DFA M4 accepts strings that start and end with the same letter.
 */
 func TestM4(t *testing.T) {
